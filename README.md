@@ -1,0 +1,1 @@
+# wazuh-lab-investigation
