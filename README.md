@@ -1,31 +1,11 @@
 # Wazuh Home Lab, Part 3b: Investigating the Attack Chain
 
-**Author:** asil
-**Investigated:** 9 December 2026
-**Activity investigated:** 7 December 2026, agent-windows
-**Companion file:** `wazuh_lab_part3.md` (the lab work: tuning, readiness, running the Atomic Red Team tests, coverage, next steps)
-
-> Passwords, tokens and keys are deliberately left out. Remove or rename anything about the second SIEM (UpDive) before sharing.
-
----
-
-## Contents
-
-1. [What this document is](#1-what-this-document-is)
-2. [Investigation basics](#2-investigation-basics)
-3. [The attack chain at a glance](#3-the-attack-chain-at-a-glance)
-4. [The attack chain, step by step](#4-the-attack-chain-step-by-step)
-5. [Things that looked suspicious but weren't](#5-things-that-looked-suspicious-but-werent)
-6. [Full timeline](#6-full-timeline)
-7. [What we concluded](#7-what-we-concluded)
-8. [What Wazuh missed or got wrong](#8-what-wazuh-missed-or-got-wrong)
-9. [Investigation lessons](#9-investigation-lessons)
 
 ---
 
 ## 1. What this document is
 
-On 7 December, three Atomic Red Team activities were run on agent-windows:
+Three Atomic Red Team activities were run on agent-windows:
 - weakening Defender;
 - installing the test framework;
 - testing Registry Run-key persistence.
@@ -35,10 +15,8 @@ Together they look exactly like **one attack**: an attacker at the keyboard disa
 This document investigates them **as if you didn't know they were tests**. It follows the chain in the order things happened. Each step explains:
 - **what happened**;
 - **how we found it**: where we looked, the query, what to click;
-- **the evidence**: a 📷 screenshot box right at that finding;
 - **what it means**.
 
-Only at the end does the test log come in, to decide whether it was allowed.
 
 ---
 
@@ -116,35 +94,6 @@ DQL basics:
 - Not-equal is `not field: value`, never `≠`.
 - Never leave placeholder text like `PASTE … HERE` in a query.
 
-### 2.6 How to fill in the screenshot boxes
-
-Each finding has a box like this:
-
-> 📷 **S-00: example**
-> **Index:** `wazuh-alerts-*` · **Time:** 7 Dec 2026 15:13:00 → 15:15:00
-> **Query:** `agent.name: agent-windows and rule.id: (62152 or 62154)`
-> **Columns / do:** which columns to add or what to expand
-> **Must show:** what has to be visible
-> **Replace with:** `![S-00](screenshots/S-00_example.png)`
-
-To fill one in:
-1. Run the search exactly as written.
-2. Take the screenshot.
-3. Save it in `screenshots/` next to this file, using the given name.
-4. Delete the box and paste the `![…](…)` line in its place.
-
-What every screenshot must follow:
-- **Always** show the query bar and the time range.
-- **Empty results are evidence too**; capture "No results".
-- Crop out passwords, tokens and UpDive details.
-
-### 2.7 Confidence tags
-
-- **[Certain]**: an event shows it.
-- **[Likely]**: a strong inference from several events.
-- **[Guessing]**: a gap filled by assumption.
-
-Every [Likely] below says what would make it certain.
 
 ---
 
@@ -199,12 +148,7 @@ All times are **local (UTC+5)** and are event times unless marked *(arrival)*.
 
 **How we found it:** we worked *backwards*. Step 2 shows that the PowerShell window behind every action belongs to logon session **0x11d786**. Logon events (Security 4624) record the same number as `targetLogonId`, so we searched for it.
 
-> 📷 **S-01: the logon**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 09:10:00 → 09:15:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 4624 and data.win.eventdata.targetLogonId: 0x11d786`
-> **Columns / do:** expand the row → Table tab
-> **Must show:** `targetUserName`, `targetUserSid`, `logonType`, `elevatedToken`, `targetLogonId`, `systemTime`
-> **Replace with:** `![S-01](screenshots/S-01_logon.png)`
+![S-01](img/1.png)
 
 **The evidence:**
 
@@ -216,7 +160,7 @@ All times are **local (UTC+5)** and are event times unless marked *(arrival)*.
 | `elevatedToken` | %%1842 (yes) | Full administrator rights |
 | `targetLogonId` | **0x11d786** | The session ID we'll see on every later step |
 
-**What it means:** [Certain] the actor was at the console with full rights. No remote access, no stolen network credentials. Everything they do next is possible because of this.
+**What it means:**  the actor was at the console with full rights. No remote access, no stolen network credentials. Everything they do next is possible because of this.
 
 ### Step 2, 15:13:14: PowerShell is opened from the desktop
 
@@ -226,12 +170,10 @@ All times are **local (UTC+5)** and are event times unless marked *(arrival)*.
 - The Defender commands in step 3 came from PID 3408 (in PowerShell's own log).
 - To learn where 3408 came from, search its **process start** (Sysmon event 1) in a narrow window, because PIDs get reused.
 
-> 📷 **S-02: PowerShell 3408 starts, and its parent**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:13:00 → 15:13:40
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 1 and data.win.eventdata.processId: 3408`
-> **Columns / do:** expand → Table tab
-> **Must show:** `image`, `parentImage`, `parentProcessId`, `user`, `logonId`, `processGuid`, `utcTime`
-> **Replace with:** `![S-02](screenshots/S-02_powershell_start.png)`
+[S-02](img/2.png)
+[S-02](img/3.png)
+[S-02](img/4.png)
+[S-02](img/5.png)
 
 **The evidence:**
 
@@ -268,12 +210,7 @@ Three Defender alerts, all only **level 5**:
 | 15:14:03.744 | 62154 | Antimalware platform configuration changed |
 | 15:14:09.065 | 62152 | Antivirus real-time protection is disabled |
 
-> 📷 **S-03: the Defender alerts**
-> **Index:** `wazuh-alerts-*` · **Time:** 7 Dec 2026 15:13:00 → 15:15:00
-> **Query:** `agent.name: agent-windows and rule.id: (62152 or 62154)`
-> **Columns / do:** add `rule.id`, `rule.level`, `rule.description`
-> **Must show:** the 3 rows
-> **Replace with:** `![S-03](screenshots/S-03_defender_alerts.png)`
+[S-03](img/6.png)
 
 #### 3b. What actually changed
 
@@ -285,39 +222,24 @@ HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths\C:\AtomicRedTeam = 0x0
 ```
 → anything put in `C:\AtomicRedTeam` is now **ignored by antivirus**.
 
-> 📷 **S-04: the exclusion**
-> **Index:** `wazuh-alerts-*` · **Time:** 7 Dec 2026 15:13:00 → 15:15:00
-> **Query:** `agent.name: agent-windows and rule.id: 62154`
-> **Columns / do:** expand the **15:14:02** row
-> **Must show:** `data.win.system.eventID` (5007) and `data.win.eventdata.newValue`
-> **Replace with:** `![S-04](screenshots/S-04_exclusion.png)`
+[S-03](img/7.png)
+
 
 **Second 62154 (15:14:03).** An internal Defender setting (`CoreService\SdpFeatures`) is written with no value on either side. [Likely] This is Defender's own side effect of the first change; there's no user command for it in 3c.
 
 **62152 = Defender event 5001**: *"Real-time Protection … was disabled."* The event time is 10:14:08.336 UTC = **15:14:08.3**.
 
-> 📷 **S-05: real-time protection off**
-> **Index:** `wazuh-alerts-*` · **Time:** 7 Dec 2026 15:13:00 → 15:15:00
-> **Query:** `agent.name: agent-windows and rule.id: 62152`
-> **Columns / do:** expand the row
-> **Must show:** `eventID` (5001), `data.win.system.message`, `systemTime`
-> **Replace with:** `![S-05](screenshots/S-05_rtp_off.png)`
+[S-03](img/8.png)
 
 #### 3c. Who typed it
 
 Defender says *what* changed, not *who*. PowerShell module logging (event **4103**) records every command, so we searched it for the same minute.
 
-> 📷 **S-06: the commands**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:13:30 → 15:15:00
-> **Query:** `agent.name: agent-windows and data.win.system.channel: "Microsoft-Windows-PowerShell/Operational" and data.win.system.eventID: 4103`
-> **Columns / do:** add `data.win.system.processID`, `data.win.eventdata.payload`
-> **Must show:** the 4 rows, all PID 3408
-> **Replace with:** `![S-06](screenshots/S-06_commands.png)`
-
-> 📷 **S-07: one command in full**
-> **Same search** → expand one row
-> **Must show:** `contextInfo`: user, Host Application, **Runspace ID**
-> **Replace with:** `![S-07](screenshots/S-07_command_detail.png)`
+[S-03](img/9.png)
+[S-03](img/11.png)
+[S-03](img/12.png)
+[S-03](img/13.png)
+[S-03](img/14.png)
 
 | Time | Command |
 |---|---|
@@ -350,12 +272,8 @@ This is called a *download cradle*, and it's a favourite attacker technique beca
 - A search of everything after that (alerts, `not rule.id: 67027` to hide routine process alerts) showed **nothing from 15:15 to 15:40**, then a burst at 15:40.
 - PowerShell's script-block log (event **4104**) for PID 3408 shows the command.
 
-> 📷 **S-08: the download cradle**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:40:10 → 15:40:25
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 4104 and data.win.system.processID: 3408`
-> **Columns / do:** expand the row containing `IEX (IWR`
-> **Must show:** `data.win.eventdata.scriptBlockText`, `data.win.system.processID` = 3408
-> **Replace with:** `![S-08](screenshots/S-08_download_cradle.png)`
+[S-03](img/15.png)
+
 
 **What it means:** [Certain] the antivirus-blinding window is now pulling code from the internet. This is the moment the activity turns from "admin changing settings" into a recognisable intrusion pattern.
 
