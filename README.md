@@ -33,7 +33,7 @@ Read this once before the chain. Everything later uses it.
 | **Who**: which account, which program? | Steps 1–2 |
 | **How** did it start? | Steps 1–2 |
 | **What came next, and is it still there?** | Steps 4–13 |
-| **Was it allowed?** | §7 |
+
 
 ### 2.2 Two indexes: alerts and archives
 
