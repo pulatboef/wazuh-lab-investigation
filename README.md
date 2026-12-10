@@ -148,7 +148,7 @@ All times are **local (UTC+5)** and are event times unless marked *(arrival)*.
 
 **How we found it:** we worked *backwards*. Step 2 shows that the PowerShell window behind every action belongs to logon session **0x11d786**. Logon events (Security 4624) record the same number as `targetLogonId`, so we searched for it.
 
-![S-01](img/1.png)
+![App Screenshot](img/1.png)
 
 **The evidence:**
 
@@ -170,10 +170,10 @@ All times are **local (UTC+5)** and are event times unless marked *(arrival)*.
 - The Defender commands in step 3 came from PID 3408 (in PowerShell's own log).
 - To learn where 3408 came from, search its **process start** (Sysmon event 1) in a narrow window, because PIDs get reused.
 
-[S-02](img/2.png)
-[S-02](img/3.png)
-[S-02](img/4.png)
-[S-02](img/5.png)
+![App Screenshot](img/2.png)
+![App Screenshot](img/3.png)
+![App Screenshot](img/4.png)
+![App Screenshot](img/5.png)
 
 **The evidence:**
 
@@ -186,7 +186,7 @@ All times are **local (UTC+5)** and are event times unless marked *(arrival)*.
 
 **What it means:** [Certain] a person at the desktop opened PowerShell: the parent is `explorer.exe`, the Windows desktop. It wasn't opened by a service, by Office or by another program.
 
-> ⚠️ **A wrong turn we took here.** Our first search was "PowerShell process starts" without a PID. The result was a **different** PowerShell:
+First search was "PowerShell process starts" without a PID. The result was a **different** PowerShell:
 > - 32-bit (`SysWOW64`);
 > - started by `wazuh-agent.exe` as SYSTEM;
 > - running `secedit /export…` at 09:10 and 09:25.
@@ -210,7 +210,7 @@ Three Defender alerts, all only **level 5**:
 | 15:14:03.744 | 62154 | Antimalware platform configuration changed |
 | 15:14:09.065 | 62152 | Antivirus real-time protection is disabled |
 
-[S-03](img/6.png)
+![App Screenshot](img/6.png)
 
 #### 3b. What actually changed
 
@@ -222,24 +222,24 @@ HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths\C:\AtomicRedTeam = 0x0
 ```
 → anything put in `C:\AtomicRedTeam` is now **ignored by antivirus**.
 
-[S-03](img/7.png)
+![App Screenshot](img/7.png)
 
 
 **Second 62154 (15:14:03).** An internal Defender setting (`CoreService\SdpFeatures`) is written with no value on either side. [Likely] This is Defender's own side effect of the first change; there's no user command for it in 3c.
 
 **62152 = Defender event 5001**: *"Real-time Protection … was disabled."* The event time is 10:14:08.336 UTC = **15:14:08.3**.
 
-[S-03](img/8.png)
+![App Screenshot](img/8.png)
 
 #### 3c. Who typed it
 
 Defender says *what* changed, not *who*. PowerShell module logging (event **4103**) records every command, so we searched it for the same minute.
 
-[S-03](img/9.png)
-[S-03](img/11.png)
-[S-03](img/12.png)
-[S-03](img/13.png)
-[S-03](img/14.png)
+![App Screenshot](img/9.png)
+![App Screenshot](img/11.png)
+![App Screenshot](img/12.png)
+![App Screenshot](img/13.png)
+![App Screenshot](img/14.png)
 
 | Time | Command |
 |---|---|
@@ -272,7 +272,7 @@ This is called a *download cradle*, and it's a favourite attacker technique beca
 - A search of everything after that (alerts, `not rule.id: 67027` to hide routine process alerts) showed **nothing from 15:15 to 15:40**, then a burst at 15:40.
 - PowerShell's script-block log (event **4104**) for PID 3408 shows the command.
 
-[S-03](img/15.png)
+![App Screenshot](img/15.png)
 
 
 **What it means:** [Certain] the antivirus-blinding window is now pulling code from the internet. This is the moment the activity turns from "admin changing settings" into a recognisable intrusion pattern.
@@ -283,12 +283,7 @@ This is called a *download cradle*, and it's a favourite attacker technique beca
 
 **How we found it:** every download starts with a DNS lookup. Sysmon event **22** records each lookup, and event **3** each connection. We filtered both to process 3408.
 
-> 📷 **S-09: DNS lookups**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:40:00 → 15:45:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 22 and data.win.eventdata.processId: 3408`
-> **Columns / do:** add `data.win.eventdata.utcTime`, `data.win.eventdata.image`, `data.win.eventdata.queryName`
-> **Must show:** all 6 rows, **with** `utcTime` (your 9 Dec screenshot lacks it, so retake)
-> **Replace with:** `![S-09](screenshots/S-09_dns.png)`
+![App Screenshot](img/16.png)
 
 | Arrival | Domain | What it's for |
 |---|---|---|
@@ -301,23 +296,15 @@ This is called a *download cradle*, and it's a favourite attacker technique beca
 
 Open one lookup to see the answer. `cdn.oneget.org` happened at **15:40:28.711** (it arrived 15 s later) and resolved through Microsoft's CDN to `150.171.109.198`.
 
-> 📷 **S-10: one DNS lookup in full**
-> **Same search** → expand the `cdn.oneget.org` row
-> **Must show:** `processId`, `processGuid`, `queryName`, `queryResults`, `utcTime` (your 9 Dec screenshot can be used)
-> **Replace with:** `![S-10](screenshots/S-10_dns_detail.png)`
+![App Screenshot](img/17.png)
+![App Screenshot](img/18.png)
 
 Then the connections: 12 between 15:40:19 and 15:41:04 *(arrival)*. 4 show a hostname (GitHub ×3, blob storage); **8 show `-`**.
 
-> 📷 **S-11: network connections**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:40:00 → 15:45:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 3 and data.win.eventdata.processId: 3408`
-> **Columns / do:** add `utcTime`, `destinationHostname`, **`destinationIp`**, `destinationPort`
-> **Must show:** all 12 rows with IPs
-> **Replace with:** `![S-11](screenshots/S-11_connections.png)`
+![App Screenshot](img/19.png)
 
-**What it means:**
-- [Certain] The tools came from GitHub and Microsoft's PowerShell Gallery. No odd or unknown domain appeared.
-- [Likely] The 8 unnamed connections are CDN addresses Sysmon couldn't turn into names. **To make it certain:** compare their `destinationIp` in S-11 with the `queryResults` of the lookups.
+The tools came from GitHub and Microsoft's PowerShell Gallery. No odd or unknown domain appeared.
+
 
 ### Step 6, 15:40–15:44: Tools are written into the folder antivirus ignores
 
@@ -327,19 +314,7 @@ Then the connections: 12 between 15:40:19 and 15:41:04 *(arrival)*. 4 show a hos
 - This is when Wazuh exploded: **about 90 alerts in 5 minutes**, several at **level 15** ("Executable file dropped in folder commonly used by malware").
 - Reading 90 alerts one by one doesn't work, so first we looked at the *shape* of the storm, then listed every file process 3408 created and sorted them by folder.
 
-> 📷 **S-12: the alert storm**
-> **Index:** `wazuh-alerts-*` · **Time:** 7 Dec 2026 15:40:00 → 15:45:00
-> **Query:** `agent.name: agent-windows`
-> **Columns / do:** click `rule.id` in the left list so the top-values popup shows
-> **Must show:** hit count, histogram, top rule IDs (92213, 91822, 92203, 67027)
-> **Replace with:** `![S-12](screenshots/S-12_alert_storm.png)`
-
-> 📷 **S-13: every file written by 3408**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:40:00 → 15:45:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 11 and data.win.eventdata.processId: 3408`
-> **Columns / do:** add `utcTime`, `targetFilename`
-> **Must show:** hit count and the first screen of paths
-> **Replace with:** `![S-13](screenshots/S-13_files.png)`
+![App Screenshot](img/20.png)
 
 The files fall into five groups:
 
@@ -351,10 +326,8 @@ The files fall into five groups:
 | 4. Compiled helper | `…\Temp\1\nboscwlu\nboscwlu.dll` | C# compiled on the spot (step 7) |
 | 5. powershell-yaml | `…\Temp\1\…\powershell-yaml\…`, then `Documents\WindowsPowerShell\Modules\powershell-yaml\…` | A module, unpacked then installed (from the Gallery) |
 
-> 📷 **S-14: one group close up (powershell-yaml)**
-> **Same search as S-13**, adding `and data.win.eventdata.targetFilename: *powershell-yaml*`
-> **Must show:** the files in `Temp` *and* in `Documents\WindowsPowerShell\Modules`
-> **Replace with:** `![S-14](screenshots/S-14_yaml.png)`
+![App Screenshot](img/21.png)
+
 
 **What it means:**
 - [Certain] Every file group matches a domain from step 5. Nothing is left unexplained.
@@ -371,19 +344,13 @@ The files fall into five groups:
 
 **How we found it:** Sysmon event **1**, searching for **parent** = 3408.
 
-> 📷 **S-15: programs started by 3408**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:40:00 → 15:45:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 1 and data.win.eventdata.parentProcessId: 3408`
-> **Columns / do:** add `utcTime`, `image`, `commandLine`
-> **Must show:** the 6 rows
-> **Replace with:** `![S-15](screenshots/S-15_children.png)`
+![App Screenshot](img/22.png)
 
 **What it means:**
 - `hostname` prints the machine's name. Attackers run it to learn where they've landed (*discovery*).
 - Here, PowerShell's 4104 log shows the tool's own `Get-TargetInfo` function calling `hostname` and `whoami`.
 - [Certain] So these were the **tool identifying the machine**, not someone typing discovery commands.
 
-> ⚠️ **Our mistake on the way:** we first said these discovery alerts were *[Likely] just code text being loaded*. Sysmon 1 proved the commands really **ran**. Check every [Likely] before relying on it.
 
 ### Step 8, 15:42: The Wazuh agent overflows (some evidence may be lost)
 
@@ -391,17 +358,8 @@ The files fall into five groups:
 
 **How we found it:** Wazuh warns with rules **202** (queue 90% full), **203** (*queue full, events may be lost*) and **205** (back to normal).
 
-> 📷 **S-16: queue overflow alerts**
-> **Index:** `wazuh-alerts-*` · **Time:** 7 Dec 2026 15:42:00 → 15:44:00
-> **Query:** `agent.name: agent-windows and rule.id: (202 or 203 or 205)`
-> **Columns / do:** add `rule.id`, `rule.level`, `rule.description`
-> **Must show:** the 6 rows
-> **Replace with:** `![S-16](screenshots/S-16_queue_full.png)`
-
-> 📷 **S-17: one 203 in full**
-> **Same search** → expand a 203 row
-> **Must show:** `rule.description` and `full_log` (`wazuh: Agent buffer: 'full'.`) (your 9 Dec screenshot can be used)
-> **Replace with:** `![S-17](screenshots/S-17_203_detail.png)`
+![App Screenshot](img/23.png)
+![App Screenshot](img/24.png)
 
 | Arrival | Rule | Level | Meaning |
 |---|---|---|---|
@@ -424,17 +382,8 @@ The files fall into five groups:
 
 **How we found it:** proving that something *didn't* happen needs two independent logs: Sysmon event 1 *and* Windows' own Security 4688. We covered the whole period from 7 Dec 15:00 to now.
 
-> 📷 **S-18: no execution (Sysmon)**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:00:00 → 9 Dec 2026 (now)
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 1 and data.win.eventdata.image: *AtomicRedTeam*`
-> **Must show:** "No results"
-> **Replace with:** `![S-18](screenshots/S-18_no_exec_sysmon.png)`
-
-> 📷 **S-19: no execution (Security 4688)**
-> **Index:** `wazuh-alerts-*` · **Time:** 7 Dec 2026 15:00:00 → 9 Dec 2026 (now)
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 4688 and data.win.eventdata.newProcessName: *AtomicRedTeam*`
-> **Must show:** "No results"
-> **Replace with:** `![S-19](screenshots/S-19_no_exec_4688.png)`
+![App Screenshot](img/25.png)
+![App Screenshot](img/26.png)
 
 **What it means:**
 - [Certain] The tools were staged, not used.
@@ -453,28 +402,13 @@ This is *persistence*: a way back in after a reboot.
 
 First we checked that the install (steps 4–9) hadn't already created persistence. We looked at the three common methods: Run keys, scheduled tasks (4698) and new services (7045).
 
-> 📷 **S-20: no Run key before 15:51**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:40:00 → 15:51:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: (12 or 13) and data.win.eventdata.targetObject: *CurrentVersion*Run*`
-> **Must show:** "No results"
-> **Replace with:** `![S-20](screenshots/S-20_no_runkey_before.png)`
+![App Screenshot](img/27.png)
+![App Screenshot](img/28.png)
 
-> 📷 **S-21: no scheduled task or service**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:40:00 → 15:51:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: (4698 or 7045)`
-> **Must show:** "No results"
-> **Replace with:** `![S-21](screenshots/S-21_no_task_service.png)`
-
-> 💡 Use `*CurrentVersion*Run*`, not `*CurrentVersion\\Run*`. The doubled backslashes stored in paths break the second form.
 
 #### 10b. The alerts
 
-> 📷 **S-22: the persistence alerts**
-> **Index:** `wazuh-alerts-*` · **Time:** 7 Dec 2026 15:52:30 → 15:57:00 *(arrival window, about a minute after the events)*
-> **Query:** `agent.name: agent-windows and rule.id: (91822 or 92052 or 92041 or 92302)`
-> **Columns / do:** add `rule.id`, `rule.level`, `rule.description`, `data.win.eventdata.utcTime`
-> **Must show:** all rows, with the `utcTime` column next to the arrival time
-> **Replace with:** `![S-22](screenshots/S-22_persistence_alerts.png)`
+![App Screenshot](img/29.png)
 
 | Arrival | Rule | Level | Description |
 |---|---|---|---|
@@ -485,10 +419,8 @@ First we checked that the install (steps 4–9) hadn't already created persisten
 
 #### 10c. The registry write itself
 
-> 📷 **S-23: the Run key write**
-> **Same search as S-22** → expand the **92302** row
-> **Must show:** `eventType`, `targetObject`, `details`, `image`, `processId`, `user`, `utcTime`, `ruleName`, `rule.mitre.id`
-> **Replace with:** `![S-23](screenshots/S-23_runkey_write.png)`
+![App Screenshot](img/30.png)
+![App Screenshot](img/31.png)
 
 | Field | Value |
 |---|---|
@@ -503,12 +435,7 @@ First we checked that the install (steps 4–9) hadn't already created persisten
 
 `reg.exe` is a normal Windows tool, so what matters is who started it. One search finds both the planting **and** the later cleanup (step 12).
 
-> 📷 **S-24: the process chain**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:52:40 → 15:57:00 *(arrival window)*
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 1 and (data.win.eventdata.image: *reg.exe or data.win.eventdata.image: *cmd.exe)`
-> **Columns / do:** add `utcTime`, **`data.win.eventdata.processId`**, `parentProcessId`, `commandLine`
-> **Must show:** the 4 rows
-> **Replace with:** `![S-24](screenshots/S-24_process_chain.png)`
+![App Screenshot](img/32.png)
 
 | Event time | Process (PID) | Parent | Command |
 |---|---|---|---|
@@ -517,18 +444,13 @@ First we checked that the install (steps 4–9) hadn't already created persisten
 | 15:55:54.462 | `cmd.exe` **6260** | 3408 | `"cmd.exe" /c REG DELETE "HKCU\…\Run" /V "Atomic Red Team" /f >nul 2>&1` |
 | 15:55:54 | `reg.exe` 1072 | **6260** | `REG DELETE … /f` |
 
-> ⚠️ **The column trap we fell into:** our first screenshot of this search showed `2852` on every row. That was `data.win.system.processID`, which is **Sysmon's own PID**. The process's PID is `data.win.eventdata.processId`.
+>  **The column trap:** our first screenshot of this search showed `2852` on every row. That was `data.win.system.processID`, which is **Sysmon's own PID**. The process's PID is `data.win.eventdata.processId`.
 
 #### 10e. What ran just before
 
 A few seconds before an action often shows preparation, so we searched `whoami.exe`.
 
-> 📷 **S-25: `whoami` before each step**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:52:00 → 15:57:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 1 and data.win.eventdata.image: *whoami.exe`
-> **Columns / do:** add `utcTime`, `processId`, `parentProcessId`
-> **Must show:** 3 rows, all parent 3408
-> **Replace with:** `![S-25](screenshots/S-25_whoami.png)`
+![App Screenshot](img/35.png)
 
 The three runs: 15:51:14 (PID 2468), **15:51:49.990** (PID 5368, 0.3 s before the Run key), and **15:55:54.177** (PID 556, 0.3 s before the cleanup).
 
@@ -549,19 +471,11 @@ The three runs: 15:51:14 (PID 2468), **15:51:49.990** (PID 5368, 0.3 s before th
 
 **Did anyone log on while the key existed?** Logon types 2 (console), 10 (RDP), 11 (cached).
 
-> 📷 **S-26: no logon**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:51:50 → 15:57:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 4624 and data.win.eventdata.logonType: (2 or 10 or 11)`
-> **Must show:** "No results"
-> **Replace with:** `![S-26](screenshots/S-26_no_logon.png)`
+![App Screenshot](img/33.png)
 
 **Did `AtomicRedTeam.exe` ever run?**
 
-> 📷 **S-27: the program never ran**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:00:00 → 9 Dec 2026 (now)
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 1 and data.win.eventdata.image: *AtomicRedTeam.exe`
-> **Must show:** "No results"
-> **Replace with:** `![S-27](screenshots/S-27_no_payload.png)`
+![App Screenshot](img/34.png)
 
 **What it means:** [Certain] no logon happened and the program never ran, so the persistence **was set but never fired**. Step 13 shows the program doesn't even exist.
 
@@ -576,37 +490,7 @@ powershell.exe 3408
 ```
 (The `cmd` and `reg` rows are already in S-24.)
 
-**How we found it:**
-- The registry change itself is Sysmon event **12**, *DeleteValue*.
-- We searched it in **archives**, then the same search in **alerts**.
 
-> 📷 **S-28: the deletion is in the archive**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:56:30 → 15:57:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 12 and data.win.eventdata.targetObject: *CurrentVersion*Run*`
-> **Columns / do:** expand the row
-> **Must show:** `eventType` (DeleteValue), `targetObject`, `image`, `processId` (1072), `utcTime`, and **no `rule.*` field**
-> **Replace with:** `![S-28](screenshots/S-28_delete_in_archive.png)`
-
-> 📷 **S-29: …but there is no alert**
-> **Index:** `wazuh-alerts-*` · **Same time and query as S-28**
-> **Must show:** "No results"
-> **Replace with:** `![S-29](screenshots/S-29_delete_not_alerted.png)`
-
-A second, independent source is Windows' own record of that `reg.exe` (Security 4688):
-
-> 📷 **S-30: Windows' record of the cleanup `reg.exe`**
-> **Index:** `wazuh-alerts-*` · **Time:** 7 Dec 2026 15:56:30 → 15:57:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 4688 and data.win.eventdata.newProcessName: *reg.exe`
-> **Columns / do:** expand the row
-> **Must show:** `newProcessId` (0x430), `commandLine`, `parentProcessName`, `subjectLogonId`
-> **Replace with:** `![S-30](screenshots/S-30_4688_reg.png)`
-
-**What it means:**
-- [Certain] The key was deleted at 15:55:54.488.
-- `0x430` = 1072, so Sysmon and Windows agree it was the same `reg.exe`.
-- [Likely] `subjectLogonId` is **0x11d786**, the same logon session as everything else. **Check it in S-30.**
-- [Certain] **Wazuh did not alert on the deletion.** Removing persistence is how attackers clean up after themselves. This is a rule gap (§8).
-- PID 6260 is the same number `TiWorker.exe` had at 15:10. That's PID reuse in action.
 
 ### Step 13, 9 December: The state today
 
@@ -616,10 +500,7 @@ reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
 Test-Path "C:\Path\AtomicRedTeam.exe"
 ```
 
-> 📷 **S-31: endpoint state**
-> **Where:** agent-windows, PowerShell
-> **Must show:** `reg query` with **no** `Atomic Red Team` value, and `Test-Path` → **False** (your 9 Dec screenshot can be used)
-> **Replace with:** `![S-31](screenshots/S-31_endpoint_state.png)`
+![App Screenshot](img/36.png)
 
 **What it means:**
 - [Certain] The key is gone, and the program it pointed to **never existed**. Even a logon would only have produced "file not found".
@@ -627,113 +508,9 @@ Test-Path "C:\Path\AtomicRedTeam.exe"
 
 ---
 
-## 5. Things that looked suspicious but weren't
 
-Part of an investigation is ruling things **out**. These three came up along the way.
 
-### 5.1 15:10:50: A burst of executables in `C:\Windows\Temp` (rule 92217)
-
-Three minutes before step 2, a burst of 92217 alerts reported executables written to `C:\Windows\Temp\…`. That's alarming right before an antivirus change, so we checked who did it.
-
-> 📷 **S-32: the 15:10 burst was Windows servicing**
-> **Index:** `wazuh-archives-*` · **Time:** 7 Dec 2026 15:10:40 → 15:11:00
-> **Query:** `agent.name: agent-windows and data.win.system.eventID: 1 and (data.win.eventdata.image: *DismHost.exe or data.win.eventdata.image: *TiWorker.exe)`
-> **Columns / do:** add `utcTime`, `image`, `parentImage`, `user`
-> **Must show:** both rows, parents `MsMpEng.exe` / `svchost.exe`, user SYSTEM
-> **Replace with:** `![S-32](screenshots/S-32_windows_servicing.png)`
-
-The evidence:
-- `DismHost.exe` was started by **`MsMpEng.exe`** (PID 6004, Defender's engine) as **SYSTEM**.
-- `TiWorker.exe` (Windows Modules Installer) was started by `svchost.exe`.
-
-→ [Certain] **Defender / Windows maintaining itself**: a different account, a different session, before the actor did anything. Not part of the chain.
-
-### 5.2 09:10 and 09:25: A 32-bit PowerShell running `secedit`
-
-This is the wrong turn from step 2:
-- 32-bit PowerShell, started by `wazuh-agent.exe` as SYSTEM;
-- running `secedit /export`, `Select-String`, then `Remove-Item` of `secpol.cfg`.
-
-→ [Certain] It's the **Wazuh agent's own security configuration check (SCA)**. It also explains alerts **92066, 92021 and 92201**, which had appeared for weeks without explanation.
-
-### 5.3 Rule 92041, "Base64-like pattern", at level 10
-
-92041 fired in step 10, but the value written was `C:\Path\AtomicRedTeam.exe`, a plain path. When an alert doesn't match the evidence, read the rule:
-```bash
-sudo grep -rn -A12 'id="92041"' /var/ossec/ruleset/rules/
-```
-
-> 📷 **S-33: the definition of rule 92041**
-> **Where:** Wazuh server terminal
-> **Must show:** the rule, its `<if_sid>`, and the `commandLine` pattern
-> **Replace with:** `![S-33](screenshots/S-33_rule_92041.png)`
-
-What the definition shows:
-- 92041 matches the **`reg.exe` command line**, not the registry value.
-- Its Base64 part is **optional**, so [Likely] *any* `reg add … /d …` matches.
-
-→ The alert is a real catch of `reg add` from a script, **with a misleading name**. Don't let a rule name drive conclusions.
-
-### 5.4 Noise that was correctly silenced
-
-PowerShell writes a harmless `__PSScriptPolicyTest_*.ps1` file every time it starts. Tuning rule **100110** (Phase H) was written to stop that alerting at level 15. The storm in step 6 was a live test of it.
-
-> 📷 **S-34: rule 100110 working during the storm**
-> **Time:** 7 Dec 2026 15:40:00 → 15:45:00
-> **Archives:** `agent.name: agent-windows and data.win.eventdata.targetFilename: *PSScriptPolicyTest*` → hits
-> **Alerts:** `agent.name: agent-windows and rule.id: 92213 and data.win.eventdata.targetFilename: *PSScriptPolicyTest*` → 0
-> **Must show:** both results (two pictures, S-34a and S-34b, are fine)
-> **Replace with:** `![S-34a](screenshots/S-34a_archive.png)` and `![S-34b](screenshots/S-34b_alerts.png)`
-
-→ [Certain] The files are still recorded; they just don't alert.
-
----
-
-## 6. Full timeline
-
-*Event time, local UTC+5. "(arrival)" = only the arrival time was captured.*
-
-| Time | Step | What happened | Evidence |
-|---|---|---|---|
-| 09:11:49 | 1 | Administrator logs on at the console (session 0x11d786) | S-01 |
-| 15:10:50 | — | Defender / Windows servicing (not related) | S-32 |
-| 15:13:14 | 2 | PowerShell 3408 opened from the desktop | S-02 |
-| 15:13:50 | — | *Test log: test 1 starts* | outside Wazuh |
-| 15:14:02 | 3 | `C:\AtomicRedTeam` excluded from antivirus | S-04, S-06 |
-| 15:14:08 | 3 | **Real-time protection turned off** | S-05, S-06 |
-| 15:14:57 | 3 | Settings checked | S-06 |
-| 15:15–15:40 | — | Quiet | — |
-| 15:40:00 | — | *Test log: test 2 starts* | outside Wazuh |
-| 15:40:16 | 4 | **Script downloaded and run** (`IEX (IWR …)`) | S-08 |
-| 15:40:19–15:41:05 (arrival) | 5 | 6 DNS lookups, 12 connections: GitHub, PowerShell Gallery | S-09 – S-11 |
-| 15:40:27 → 15:44 | 6 | Tools written into `C:\AtomicRedTeam`, Temp, the module folder; ~90 alerts | S-12 – S-14 |
-| ~15:40:38 | 7 | `csc.exe` compiles a helper | S-15 |
-| 15:41:05–15:44:13 | 7 | `hostname.exe` ×5 (tool checking the machine) | S-15 |
-| 15:42:17–15:43:20 | 8 | **Wazuh agent queue full twice**; events may be lost | S-16, S-17 |
-| 15:44 → | 9 | Downloaded programs never run | S-18, S-19 |
-| 15:51:14 | 10 | `whoami` | S-25 |
-| 15:51:24 | — | *Test log: test 3 starts* | outside Wazuh |
-| 15:51:49.990 | 10 | `whoami` | S-25 |
-| ~15:51:50 | 10 | `cmd.exe` 5460 → `REG ADD` | S-24 |
-| **15:51:50.346** | 10 | **Run key planted** → `C:\Path\AtomicRedTeam.exe` | S-22, S-23 |
-| 15:51:50 → 15:55:54 | 11 | Key exists; no logon; program never runs | S-26, S-27 |
-| 15:55:54.177 | 12 | `whoami` | S-25 |
-| 15:55:54.462 | 12 | `cmd.exe` 6260 → `REG DELETE … >nul 2>&1` | S-24 |
-| **15:55:54.488** | 12 | **Run key deleted, no alert** | S-28 – S-30 |
-| 9 Dec | 13 | Key gone; program never existed | S-31 |
-
-**How late the evidence arrived:**
-
-| Event | Happened | Arrived | Delay |
-|---|---|---|---|
-| Windows servicing (§5.1) | 15:10:50.8 | ~15:10:52.3 | ~1.5 s |
-| DNS `cdn.oneget.org` (step 5) | 15:40:28.7 | 15:40:44.1 | ~15 s |
-| Run key planted (step 10) | 15:51:50.3 | 15:52:52.7 | ~62 s |
-| Cleanup `cmd` (step 12) | 15:55:54.5 | 15:56:41.2 | ~47 s |
-
----
-
-## 7. What we concluded
+## 5. What we concluded
 
 **The chain is real and it is one actor.** Every step from 15:13 to 15:55 comes from a single PowerShell window (PID 3408). It was opened from the desktop in a console logon by the built-in Administrator (session 0x11d786). No other account, process or remote connection took part.
 
@@ -755,39 +532,19 @@ On the evidence alone, an analyst should escalate this as an incident.
 
 So: **true positive** (the alerts were right about what happened), **authorised** (it was a test). Confidence: **high**.
 
-> ⚠️ **The uncomfortable part:** nothing *inside* Wazuh proves authorisation. Without the test log, this is a confirmed incident. In a real SOC, "it was a test" has to be checked against a test plan or change ticket, never taken on someone's word.
+
 
 **What remains uncertain:**
-- About 50 seconds of possible event loss (step 8).
-- 8 network connections not individually matched to DNS answers (S-11).
-- The cleanup `reg.exe` logon session is still to be confirmed (S-30).
+- About 50 seconds of possible event loss.
+- 8 network connections not individually matched to DNS answers.
+- The cleanup `reg.exe` logon session is still to be confirmed.
 
 None of these would change the conclusion.
 
 ---
 
-## 8. What Wazuh missed or got wrong
 
-These are the actionable outputs of the investigation. They feed the open items in `wazuh_lab_part3.md`.
-
-| # | Where in the chain | Problem | Fix |
-|---|---|---|---|
-| 1 | Step 3 | "Antivirus disabled" (62152) is only **level 5** | Child rule → level 12, MITRE T1562.001 |
-| 2 | Step 3 | Adding an antivirus **exclusion** has no dedicated alert (only generic 62154 L5) | New rule on Defender 5007 with `Exclusions` in `newValue`, level 10 |
-| 3 | Steps 3→4→10 | No rule links the stages together | Correlation: Defender change → PowerShell download → Run-key write, same host, within 60 min → level 15 |
-| 4 | Step 5 | DNS lookups by PowerShell to code-hosting sites are **archive-only** | New rule (Sysmon 22, PowerShell, `raw.githubusercontent.com` / `codeload.github.com`), level 8 |
-| 5 | Step 6 | Executables written into an AV-excluded folder aren't specifically flagged | New rule (Sysmon 11 under `C:\AtomicRedTeam\`, `.exe`/`.dll`), level 10 |
-| 6 | Step 8 | Agent queue overflowed during a burst | Enlarge `<client_buffer>` in the windows group (defaults [Likely] 5000 / 500 eps → try 20000 / 1000); repeat the test |
-| 7 | Step 10 | Run-key persistence (92302) is only **level 6** | Child rule → level 10; 12 if the value points to a user-writable or unusual path |
-| 8 | Step 10 | Sysmon tags the Run key as old ID T1060 | Cosmetic; note it, or update the Sysmon config's rule names |
-| 9 | Step 12 | **Run-key deletion not alerted** | New rule: Sysmon 12, DeleteValue, `\CurrentVersion\Run`, level 8, T1547.001 / T1070 |
-| 10 | §5.3 | 92041 "Base64" fires on any `reg add … /d` | Child rule requiring a real Base64 run (e.g. `[A-Za-z0-9+/]{40,}`), or re-describe it |
-| 11 | §5.1 | 92217 fires on Defender / Windows servicing | Level-0 child for `MsMpEng.exe` / `TiWorker.exe` writers |
-| 12 | §5.2 | 92066 / 92021 / 92201 fire on Wazuh's own SCA checks | Level-0 child on `parentImage` = `wazuh-agent.exe`, user SYSTEM |
-
----
-
-## 9. Investigation lessons
+## 6. Investigation lessons
 
 1. **Investigate as if you don't know it's a test.** Bring in the test log only at the verdict.
 2. **Alerts first, then archives.** Most of the evidence (process starts, DNS, deletions) never became an alert.
